@@ -1,4 +1,5 @@
 mod archive;
+mod cheat_menu;
 mod crypto;
 mod pak;
 mod web_assets;
@@ -37,6 +38,10 @@ struct Cli {
     /// Keep original archives and assets
     #[arg(long)]
     keep: bool,
+
+    /// Inject Cheat_Menu plugin for MV/MZ
+    #[arg(short, long)]
+    cheat_menu: bool,
 
     /// Preview actions without extraction
     #[arg(long)]
@@ -188,5 +193,19 @@ fn main() -> Result<()> {
         copied_count.load(Ordering::Relaxed),
         output_dir.display()
     );
+    if cli.cheat_menu {
+        let search_dir = if cli.dry_run || cli.input.is_file() {
+            &output_dir
+        } else {
+            &output_dir
+        };
+        let lookup = if cli.dry_run && cli.input.is_dir() {
+            &cli.input
+        } else {
+            &output_dir
+        };
+        cheat_menu::inject(lookup, &output_dir, cli.dry_run)?;
+    }
+
     Ok(())
 }

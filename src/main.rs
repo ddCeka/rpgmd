@@ -34,11 +34,11 @@ struct Cli {
     #[arg(long)]
     assets_only: bool,
 
-    /// Keep original encrypted archives and assets
+    /// Keep original archives and assets
     #[arg(short, long)]
     keep: bool,
 
-    /// Preview actions without writing or deleting files
+    /// Preview actions without extraction
     #[arg(long)]
     dry_run: bool,
 }

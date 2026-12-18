@@ -108,7 +108,7 @@ fn main() -> Result<()> {
                 }
                 decrypted_count.fetch_add(n, Ordering::Relaxed);
             }
-            "pak" => {
+            "pak" if pak::is_rpgm_pak(path) => {
                 let n = pak::extract_pak_archive(path, &output_dir, cli.dry_run)?;
                 if should_remove_originals {
                     fs::remove_file(path)?;

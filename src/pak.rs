@@ -5,6 +5,19 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
+pub fn is_rpgm_pak(pak_path: &Path) -> bool {
+    let Ok(mut file) = fs::File::open(pak_path) else {
+        return false;
+    };
+    let mut header = [0u8; 4];
+    use std::io::Read;
+    if file.read_exact(&mut header).is_err() {
+        return false;
+    }
+
+    &header == b"PAK\0" || is_zlib_header(&header)
+}
+
 pub fn decompress_zlib(compressed: &[u8]) -> Result<Vec<u8>> {
     let mut decoder = ZlibDecoder::new(compressed);
     let mut decompressed = Vec::new();

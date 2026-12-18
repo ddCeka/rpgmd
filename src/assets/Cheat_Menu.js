@@ -450,6 +450,14 @@ Cheat_Menu.position_menu = function(event) {
 // Menu item types
 /////////////////////////////////////////////////
 
+Cheat_Menu.bind_tap = function(element, handler) {
+	element.addEventListener("pointerdown", function(event) {
+		event.preventDefault();
+		event.stopPropagation();
+		handler(event);
+	});
+};
+
 // insert row with buttons to scroll left and right for some context
 //	appears as:
 //	<-[key1] text [key2]->
@@ -475,9 +483,8 @@ Cheat_Menu.append_scroll_selector = function(text, key1, key2, scroll_handler) {
 	scroll_text.innerHTML = text;
 	scroll_right_button.innerHTML =  "[" + key2 + "]→";
 
-	scroll_left_button.addEventListener('pointerdown', scroll_handler.bind(null, "left"));
-	scroll_right_button.addEventListener('pointerdown', scroll_handler.bind(null, "right"));
-
+	Cheat_Menu.bind_tap(scroll_left_button, scroll_handler.bind(null, "left"));
+	Cheat_Menu.bind_tap(scroll_right_button, scroll_handler.bind(null, "right"));
 	Cheat_Menu.key_listeners[key1] = scroll_handler.bind(null, "left");
 	Cheat_Menu.key_listeners[key2] = scroll_handler.bind(null, "right");
 };
@@ -530,7 +537,7 @@ Cheat_Menu.append_cheat = function(cheat_text, status_text, key, click_handler) 
 	cheat_title.innerHTML = cheat_text;
 	cheat.innerHTML = status_text + "[" + key + "]";
 
-	cheat.addEventListener('pointerdown', click_handler);
+	Cheat_Menu.bind_tap(cheat, click_handler);
 	Cheat_Menu.key_listeners[key] = click_handler;
 };
 
@@ -566,7 +573,7 @@ Cheat_Menu.append_cheat_title = function(cheat_name) {
 	var titleCell = Cheat_Menu.overlay.rows[0].cells[1];
 	titleCell.style.cursor = "pointer";
 	titleCell.title = "Tap to move menu";
-	titleCell.addEventListener('pointerdown', function() {
+	Cheat_Menu.bind_tap(titleCell, function() {
 		Cheat_Menu.position = (Cheat_Menu.position + 1) % 5;
 		SoundManager.playSystemSound(0);
 		Cheat_Menu.update_menu();
@@ -1767,7 +1774,7 @@ Cheat_Menu.initialize = function() {
 	// periodic update
 	clearInterval(Cheat_Menu.menu_update_timer);
 	Cheat_Menu.menu_update_timer = setInterval(function() {
-		if (Cheat_Menu.cheat_menu_open) {
+		if (Cheat_Menu.cheat_menu_open && !Cheat_Menu.overlay.matches(":active")) {
 			Cheat_Menu.update_menu();
 		}
 	}, 1000);

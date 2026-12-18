@@ -5,8 +5,10 @@ mod web_assets;
 
 use anyhow::{Context, Result};
 use clap::Parser;
+use rayon::prelude::*;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use walkdir::WalkDir;
 
 #[derive(Parser, Debug)]
@@ -17,12 +19,12 @@ use walkdir::WalkDir;
 )]
 struct Cli {
     /// Input game directory or archive file
-    #[arg(short, long)]
+    #[arg(default_value = ".")]
     input: PathBuf,
 
-    /// Output directory for decrypted files
+    /// Output directory
     #[arg(short, long)]
-    output: PathBuf,
+    output: Option<PathBuf>,
 
     /// Optional 32-character hex key for MV/MZ
     #[arg(short, long)]
@@ -32,7 +34,11 @@ struct Cli {
     #[arg(long)]
     assets_only: bool,
 
-    /// Preview actions without writing files to disk
+    /// Keep original encrypted archives and assets
+    #[arg(short, long)]
+    keep: bool,
+
+    /// Preview actions without writing or deleting files
     #[arg(long)]
     dry_run: bool,
 }
@@ -40,31 +46,54 @@ struct Cli {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    let output_dir = match &cli.output {
+        Some(out) => out.clone(),
+        None if cli.input.is_file() => cli
+            .input
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf(),
+        None => cli.input.clone(),
+    };
+
     if cli.input.is_file() {
         let ext = cli.input.extension().and_then(|s| s.to_str()).unwrap_or("");
         let count = if ext.eq_ignore_ascii_case("pak") {
-            pak::extract_pak_archive(&cli.input, &cli.output, cli.dry_run)?
+            pak::extract_pak_archive(&cli.input, &output_dir, cli.dry_run)?
         } else {
-            archive::extract_rgss_archive(&cli.input, &cli.output, cli.dry_run)?
+            archive::extract_rgss_archive(&cli.input, &output_dir, cli.dry_run)?
         };
-        println!("Extracted {count} files from {}", cli.input.display());
+        if !cli.keep && !cli.dry_run {
+            fs::remove_file(&cli.input)?;
+        }
+        println!("Extracted {count} file(s) into {}", output_dir.display());
         return Ok(());
     }
+
+    if !cli.dry_run {
+        fs::create_dir_all(&output_dir)?;
+    }
+
+    let in_place = cli.input.canonicalize().ok() == output_dir.canonicalize().ok();
+    let should_remove_originals = in_place && !cli.keep && !cli.dry_run;
 
     let key = match &cli.key {
         Some(k) => Some(web_assets::parse_hex_key(k)?),
         None => web_assets::discover_key(&cli.input).ok(),
     };
 
-    let mut decrypted_count = 0;
-    let mut copied_count = 0;
+    let files: Vec<PathBuf> = WalkDir::new(&cli.input)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .map(|e| e.into_path())
+        .collect();
 
-    for entry in WalkDir::new(&cli.input).into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
+    let decrypted_count = AtomicUsize::new(0);
+    let copied_count = AtomicUsize::new(0);
 
+    files.par_iter().try_for_each(|path| -> Result<()> {
         let ext = path
             .extension()
             .and_then(|s| s.to_str())
@@ -73,10 +102,18 @@ fn main() -> Result<()> {
 
         match ext.as_str() {
             "rgssad" | "rgss2a" | "rgss3a" => {
-                decrypted_count += archive::extract_rgss_archive(path, &cli.output, cli.dry_run)?;
+                let n = archive::extract_rgss_archive(path, &output_dir, cli.dry_run)?;
+                if should_remove_originals {
+                    fs::remove_file(path)?;
+                }
+                decrypted_count.fetch_add(n, Ordering::Relaxed);
             }
             "pak" => {
-                decrypted_count += pak::extract_pak_archive(path, &cli.output, cli.dry_run)?;
+                let n = pak::extract_pak_archive(path, &output_dir, cli.dry_run)?;
+                if should_remove_originals {
+                    fs::remove_file(path)?;
+                }
+                decrypted_count.fetch_add(n, Ordering::Relaxed);
             }
             "rpgmvp" | "png_" | "rpgmvo" | "ogg_" | "rpgmvm" | "m4a_" => {
                 let is_png = matches!(ext.as_str(), "rpgmvp" | "png_");
@@ -88,7 +125,7 @@ fn main() -> Result<()> {
                 };
 
                 let rel = path.strip_prefix(&cli.input)?;
-                let dest = cli.output.join(rel).with_extension(new_ext);
+                let dest = output_dir.join(rel).with_extension(new_ext);
 
                 let data =
                     fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
@@ -99,16 +136,24 @@ fn main() -> Result<()> {
                         fs::create_dir_all(parent)?;
                     }
                     fs::write(&dest, plain)?;
+                    if should_remove_originals {
+                        fs::remove_file(path)?;
+                    }
                 }
-                decrypted_count += 1;
+                decrypted_count.fetch_add(1, Ordering::Relaxed);
             }
             _ if !cli.assets_only => {
-                let rel = path.strip_prefix(&cli.input)?;
-                let dest = cli.output.join(rel);
                 let is_system_json = path
                     .file_name()
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n.eq_ignore_ascii_case("System.json"));
+
+                if in_place && !is_system_json {
+                    return Ok(());
+                }
+
+                let rel = path.strip_prefix(&cli.input)?;
+                let dest = output_dir.join(rel);
 
                 if !cli.dry_run {
                     if let Some(parent) = dest.parent() {
@@ -124,11 +169,13 @@ fn main() -> Result<()> {
                         })?;
                     }
                 }
-                copied_count += 1;
+                copied_count.fetch_add(1, Ordering::Relaxed);
             }
             _ => {}
         }
-    }
+
+        Ok(())
+    })?;
 
     let verb = if cli.dry_run {
         "Would process"
@@ -136,9 +183,10 @@ fn main() -> Result<()> {
         "Processed"
     };
     println!(
-        "{verb} {decrypted_count} encrypted asset(s) and copied {copied_count} file(s) into {}",
-        cli.output.display()
+        "{verb} {} encrypted asset(s) and copied/patched {} file(s) in {}",
+        decrypted_count.load(Ordering::Relaxed),
+        copied_count.load(Ordering::Relaxed),
+        output_dir.display()
     );
-
     Ok(())
 }

@@ -34,11 +34,10 @@ pub fn extract_rgss_archive(archive_path: &Path, out_dir: &Path, dry_run: bool) 
         bail!("invalid RGSSAD header in {}", archive_path.display());
     }
 
-    let version = buf[7];
-    match version {
+    match buf[7] {
         1 | 2 => extract_v1_v2(&buf[8..], out_dir, dry_run),
         3 => extract_v3(&buf[8..], out_dir, dry_run),
-        _ => bail!("unsupported RGSSAD archive version: {version}"),
+        v => bail!("unsupported RGSSAD archive version: {v}"),
     }
 }
 
@@ -51,11 +50,10 @@ fn extract_v1_v2(data: &[u8], out_dir: &Path, dry_run: bool) -> Result<usize> {
         if pos + 4 > data.len() {
             bail!("truncated entry name length");
         }
-        let name_len = u32::from_le_bytes(data[pos..pos + 4].try_into()?) ^ key;
+        let name_len = (u32::from_le_bytes(data[pos..pos + 4].try_into()?) ^ key) as usize;
         key = key.wrapping_mul(7).wrapping_add(3);
         pos += 4;
 
-        let name_len = name_len as usize;
         if pos + name_len + 4 > data.len() {
             bail!("truncated entry name or data length");
         }

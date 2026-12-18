@@ -44,7 +44,6 @@ fn is_zlib_header(buf: &[u8]) -> bool {
     if buf.len() < 2 {
         return false;
     }
-
     let cmf = buf[0];
     let flg = buf[1];
     (cmf & 0x0F) == 8 && ((u16::from(cmf) << 8) | u16::from(flg)) % 31 == 0

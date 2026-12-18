@@ -25,10 +25,10 @@ pub fn discover_key(game_root: &Path) -> Result<Vec<u8>> {
     for path in &candidates {
         if path.exists() {
             let text = fs::read_to_string(path)?;
-            if let Ok(sys) = serde_json::from_str::<SystemJson>(&text) {
-                if let Some(hex_key) = sys.encryption_key {
-                    return parse_hex_key(&hex_key);
-                }
+            if let Ok(sys) = serde_json::from_str::<SystemJson>(&text)
+                && let Some(hex_key) = sys.encryption_key
+            {
+                return parse_hex_key(&hex_key);
             }
         }
     }

@@ -1,5 +1,6 @@
 mod archive;
 mod crypto;
+mod pak;
 mod web_assets;
 
 use anyhow::{Context, Result};
@@ -36,7 +37,12 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     if cli.input.is_file() {
-        let count = archive::extract_rgss_archive(&cli.input, &cli.output, cli.dry_run)?;
+        let ext = cli.input.extension().and_then(|s| s.to_str()).unwrap_or("");
+        let count = if ext.eq_ignore_ascii_case("pak") {
+            pak::extract_pak_archive(&cli.input, &cli.output, cli.dry_run)?
+        } else {
+            archive::extract_rgss_archive(&cli.input, &cli.output, cli.dry_run)?
+        };
         println!("Extracted {count} files from {}", cli.input.display());
         return Ok(());
     }
@@ -83,6 +89,10 @@ fn main() -> Result<()> {
                     fs::write(&dest, plain)?;
                 }
                 decrypted_count += 1;
+            }
+            "pak" => {
+                let n = pak::extract_pak_archive(path, &cli.output, cli.dry_run)?;
+                decrypted_count += n;
             }
             _ => {}
         }

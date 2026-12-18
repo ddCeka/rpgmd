@@ -1,5 +1,5 @@
 use crate::archive::safe_join;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use flate2::read::ZlibDecoder;
 use std::fs;
 use std::io::Read;

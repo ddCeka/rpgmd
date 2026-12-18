@@ -1,5 +1,5 @@
 use crate::crypto::{derive_vxace_key_from_seed, xor_decrypt_stream};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 

@@ -21,6 +21,9 @@
 	padding: 10px;
 	border-spacing: 0;
 	touch-action: manipulation;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
 }
 
 .scroll_selector_row {

@@ -71,7 +71,7 @@ pub fn inject(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()>
     plugins.push(json!({
         "name": "Cheat_Menu",
         "status": true,
-        "description": "",
+        "description": "RPG Maker MV/MZ Cheat Menu Plugin",
         "parameters": {}
     }));
 

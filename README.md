@@ -1,0 +1,83 @@
+# rpgmd
+
+A fast, zero-dependency CLI tool written in Rust for decrypting and unpacking RPG Maker archives and encrypted assets.
+
+Inspired by [rpgm-decrypt](https://github.com/rolanfreeman6-png/rpgm-decrypt), `rpgmd` is built as a standalone Unix-style command-line utility designed for in-place extraction, automatic `System.json` patching, and parallel file processing.
+
+## Supported Formats
+
+| Engine | Archive / Encrypted Formats | Output Format |
+| :--- | :--- | :--- |
+| **RPG Maker XP** | `.rgssad` | Unpacked project assets (`Data/`, `Graphics/`, etc.) |
+| **RPG Maker VX** | `.rgss2a` | Unpacked project assets |
+| **RPG Maker VX Ace** | `.rgss3a` | Unpacked project assets |
+| **RPG Maker MV** | `.rpgmvp`, `.rpgmvo`, `.rpgmvm` | `.png`, `.ogg`, `.m4a` |
+| **RPG Maker MZ** | `.png_`, `.ogg_`, `.m4a_`, `.pak` (zlib / `PAK\0`) | `.png`, `.ogg`, `.m4a`, unpacked `.pak` assets |
+
+## Features
+
+- **In-Place Extraction by Default:** Run `rpgmd` directly inside a game folder to decrypt assets, patch `System.json`, and remove encrypted originals automatically.
+- **Automatic Key Discovery:** Extracts the encryption key from `data/System.json` or `js/rpg_core.js` automatically (with keyless PNG header restoration fallback).
+- **Playable Output:** Automatically sets `"hasEncryptedImages": false` and `"hasEncryptedAudio": false` in `System.json` so the game runs immediately from the decrypted files.
+- **Safe Archive Unpacking:** Validates archive paths to prevent Zip-Slip directory traversal and safely ignores Chromium/NW.js DataPack `.pak` files (such as `locales/*.pak`).
+- **Fast & Self-Contained:** Uses `rayon` for multi-threaded asset decryption and pure-Rust `flate2` for zlib decompression, no external runtime DLLs or shared libraries required.
+
+## Installation
+
+### From Source (via Cargo)
+
+```bash
+git clone https://github.com/ddCeka/rpgmd.git
+cd rpgmd
+cargo install --path .
+```
+
+This builds the release binary and installs `rpgmd` into `~/.cargo/bin` (ensure it is in your `$PATH`).
+
+## Usage
+
+```text
+rpgmd [OPTIONS] [INPUT]
+```
+
+### Common Examples
+
+```bash
+# Decrypt and unpack the current game directory in-place (removes encrypted originals)
+rpgmd
+
+# Decrypt in-place, but keep original encrypted archives/assets as backups
+rpgmd --keep
+
+# Preview what will be extracted or modified without touching disk
+rpgmd --dry-run
+
+# Extract a single archive file in-place
+rpgmd Game.rgss3a
+
+# Decrypt into a separate output directory (leaves source directory untouched)
+rpgmd ./MyGame -o ./MyGame_Decrypted
+
+# Extract only encrypted assets without copying unencrypted game files
+rpgmd ./MyGame -o ./AssetsOnly --assets-only
+
+# Provide a custom 32-character hex key manually
+rpgmd ./MyGame -k d41d8cd98f00b204e9800998ecf8427e
+```
+
+## CLI Options
+
+| Flag / Argument | Description |
+| :--- | :--- |
+| `[INPUT]` | Input game directory or archive file (defaults to `.`) |
+| `-o, --output <OUTPUT>` | Output directory (defaults to input directory for in-place extraction) |
+| `-k, --key <KEY>` | Optional 32-character hex key for MV/MZ (auto-detected if omitted) |
+| `--assets-only` | Only extract/decrypt encrypted assets (skip copying unencrypted game files) |
+| `--keep` | Keep original encrypted archives and assets instead of deleting them in-place |
+| `--dry-run` | Preview actions without writing or deleting files |
+| `-h, --help` | Print help information |
+| `-V, --version` | Print version information |
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

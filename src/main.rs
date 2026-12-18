@@ -194,11 +194,6 @@ fn main() -> Result<()> {
         output_dir.display()
     );
     if cli.cheat_menu {
-        let search_dir = if cli.dry_run || cli.input.is_file() {
-            &output_dir
-        } else {
-            &output_dir
-        };
         let lookup = if cli.dry_run && cli.input.is_dir() {
             &cli.input
         } else {

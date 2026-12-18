@@ -1,9 +1,9 @@
 [package]
 name = "rpgmd"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 authors = ["ddCeka"]
-description = "CLI asset decryptor and archive extractor for RPG Maker XP, VX, VX Ace, MV ,MZ"
+description = "CLI asset decryptor and archive extractor for RPG Maker XP, VX, VX Ace, MV, MZ"
 license = "Apache-2.0"
 
 [dependencies]

@@ -43,6 +43,10 @@ struct Cli {
     #[arg(short, long)]
     cheat_menu: bool,
 
+    /// Remove Cheat_Menu plugin and restore
+    #[arg(short, long, conflicts_with = "cheat_menu")]
+    remove_cheat_menu: bool,
+
     /// Preview actions without extraction
     #[arg(long)]
     dry_run: bool,
@@ -193,13 +197,18 @@ fn main() -> Result<()> {
         copied_count.load(Ordering::Relaxed),
         output_dir.display()
     );
-    if cli.cheat_menu {
+    if cli.cheat_menu || cli.remove_cheat_menu {
         let lookup = if cli.dry_run && cli.input.is_dir() {
             &cli.input
         } else {
             &output_dir
         };
-        cheat_menu::inject(lookup, &output_dir, cli.dry_run)?;
+
+        if cli.cheat_menu {
+            cheat_menu::inject(lookup, &output_dir, cli.dry_run)?;
+        } else {
+            cheat_menu::remove(lookup, &output_dir, cli.dry_run)?;
+        }
     }
 
     Ok(())

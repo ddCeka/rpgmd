@@ -475,8 +475,8 @@ Cheat_Menu.append_scroll_selector = function(text, key1, key2, scroll_handler) {
 	scroll_text.innerHTML = text;
 	scroll_right_button.innerHTML =  "[" + key2 + "]→";
 
-	scroll_left_button.addEventListener('mousedown', scroll_handler.bind(null, "left"));
-	scroll_right_button.addEventListener('mousedown', scroll_handler.bind(null, "right"));
+	scroll_left_button.addEventListener('pointerdown', scroll_handler.bind(null, "left"));
+	scroll_right_button.addEventListener('pointerdown', scroll_handler.bind(null, "right"));
 
 	Cheat_Menu.key_listeners[key1] = scroll_handler.bind(null, "left");
 	Cheat_Menu.key_listeners[key2] = scroll_handler.bind(null, "right");
@@ -530,7 +530,7 @@ Cheat_Menu.append_cheat = function(cheat_text, status_text, key, click_handler) 
 	cheat_title.innerHTML = cheat_text;
 	cheat.innerHTML = status_text + "[" + key + "]";
 
-	cheat.addEventListener('mousedown', click_handler);
+	cheat.addEventListener('pointerdown', click_handler);
 	Cheat_Menu.key_listeners[key] = click_handler;
 };
 
@@ -562,6 +562,16 @@ Cheat_Menu.scroll_cheat = function(direction, event) {
 //	append on each menu
 Cheat_Menu.append_cheat_title = function(cheat_name) {
 	Cheat_Menu.append_title("Cheat");
+	// Allow tapping the "Cheat" header to cycle screen position (replaces '~' on mobile)
+	var titleCell = Cheat_Menu.overlay.rows[0].cells[1];
+	titleCell.style.cursor = "pointer";
+	titleCell.title = "Tap to move menu";
+	titleCell.addEventListener('pointerdown', function() {
+		Cheat_Menu.position = (Cheat_Menu.position + 1) % 5;
+		SoundManager.playSystemSound(0);
+		Cheat_Menu.update_menu();
+	});
+
 	Cheat_Menu.append_scroll_selector(cheat_name, 2, 3, Cheat_Menu.scroll_cheat);
 };
 
@@ -1610,9 +1620,11 @@ Cheat_Menu.update_menu = function() {
 window.addEventListener("resize", Cheat_Menu.position_menu);
 
 
-// prevent clicking from passing through
-Cheat_Menu.overlay.addEventListener("mousedown", function(event) {
-	event.stopPropagation();
+// Prevent mouse clicks and touchscreen taps from passing through to the game map
+["mousedown", "touchstart", "pointerdown"].forEach(function(evt) {
+	Cheat_Menu.overlay.addEventListener(evt, function(event) {
+		event.stopPropagation();
+	});
 });
 
 
@@ -1621,25 +1633,36 @@ Cheat_Menu.overlay.addEventListener("mousedown", function(event) {
 // Cheat Menu Key Listener
 /////////////////////////////////////////////////
 
-// Key codes
+// Key codes (supports Desktop NW.js + Android JoiPlay KeyEvent codes)
 if (typeof Cheat_Menu.keyCodes == "undefined") { Cheat_Menu.keyCodes = {}; }
 
-Cheat_Menu.keyCodes.KEYCODE_0 = {keyCode: 48, key_listener: 0};
-Cheat_Menu.keyCodes.KEYCODE_1 = {keyCode: 49, key_listener: 1};
-Cheat_Menu.keyCodes.KEYCODE_2 = {keyCode: 50, key_listener: 2};
-Cheat_Menu.keyCodes.KEYCODE_3 = {keyCode: 51, key_listener: 3};
-Cheat_Menu.keyCodes.KEYCODE_4 = {keyCode: 52, key_listener: 4};
-Cheat_Menu.keyCodes.KEYCODE_5 = {keyCode: 53, key_listener: 5};
-Cheat_Menu.keyCodes.KEYCODE_6 = {keyCode: 54, key_listener: 6};
-Cheat_Menu.keyCodes.KEYCODE_7 = {keyCode: 55, key_listener: 7};
-Cheat_Menu.keyCodes.KEYCODE_8 = {keyCode: 56, key_listener: 8};
-Cheat_Menu.keyCodes.KEYCODE_9 = {keyCode: 57, key_listener: 9};
-Cheat_Menu.keyCodes.KEYCODE_MINUS = {keyCode: 189, key_listener: '-'};
-Cheat_Menu.keyCodes.KEYCODE_EQUAL = {keyCode: 187, key_listener: '='};
-
-Cheat_Menu.keyCodes.KEYCODE_TILDE = {keyCode: 192, key_listener: '`'};
+Cheat_Menu.keyCodes.KEYCODE_0     = { keyCode: 48,    key: "0", key_listener: 0 };
+Cheat_Menu.keyCodes.KEYCODE_1     = { keyCode: 49,    key: "1", key_listener: 1 };
+Cheat_Menu.keyCodes.KEYCODE_2     = { keyCode: 50,    key: "2", key_listener: 2 };
+Cheat_Menu.keyCodes.KEYCODE_3     = { keyCode: 51,    key: "3", key_listener: 3 };
+Cheat_Menu.keyCodes.KEYCODE_4     = { keyCode: 52,    key: "4", key_listener: 4 };
+Cheat_Menu.keyCodes.KEYCODE_5     = { keyCode: 53,    key: "5", key_listener: 5 };
+Cheat_Menu.keyCodes.KEYCODE_6     = { keyCode: 54,    key: "6", key_listener: 6 };
+Cheat_Menu.keyCodes.KEYCODE_7     = { keyCode: 55,    key: "7", key_listener: 7 };
+Cheat_Menu.keyCodes.KEYCODE_8     = { keyCode: 56,    key: "8", key_listener: 8 };
+Cheat_Menu.keyCodes.KEYCODE_9     = { keyCode: 57,    key: "9", key_listener: 9 };
+Cheat_Menu.keyCodes.KEYCODE_MINUS = { keyCode: 189,   key: "-", key_listener: '-' };
+Cheat_Menu.keyCodes.KEYCODE_EQUAL = { keyCode: 187,   key: "=", key_listener: '=' };
+Cheat_Menu.keyCodes.KEYCODE_TILDE = { keyCode: 192,   key: "`", key_listener: '`' };
 
 Cheat_Menu.key_listeners = {};
+
+Cheat_Menu.matches_key = function(event, mapping) {
+	if (!mapping) return false;
+	if (event.key && (event.key === mapping.key || (mapping.key === "`" && event.key === "~"))) {
+		return true;
+	}
+	// Backwards-compatible if an extension sets `.keyCode` (number) or `.keyCodes` (array)
+	if (typeof mapping.keyCode === "number" && event.keyCode === mapping.keyCode) {
+		return true;
+	}
+	return Array.isArray(mapping.keyCodes) && mapping.keyCodes.indexOf(event.keyCode) !== -1;
+};
 
 window.addEventListener("keydown", function(event) {
 	if (!event.ctrlKey && !event.altKey && (event.keyCode === 119) && $gameTemp && !$gameTemp.isPlaytest()) {
@@ -1652,16 +1675,15 @@ window.addEventListener("keydown", function(event) {
 		// trick the game into thinking its a playtest so it will open the switch/variable debug menu
 		$gameTemp._isPlaytest = true;
 		setTimeout(function() {
-			// back to not being playtest
 			$gameTemp._isPlaytest = false;
 		}, 100);
 	}
 	else if (Cheat_Menu.overlay_openable && !event.altKey && !event.ctrlKey && !event.shiftKey) {
 		// open and close menu
-		if (event.keyCode == Cheat_Menu.keyCodes.KEYCODE_1.keyCode) {
+		if (Cheat_Menu.matches_key(event, Cheat_Menu.keyCodes.KEYCODE_1)) {
 			if (!Cheat_Menu.initialized) {
 				for (var i = 0; i < $gameActors._data.length; i++) {
-					if($gameActors._data[i]) {
+					if ($gameActors._data[i]) {
 						$gameActors._data[i].god_mode = false;
 						if ($gameActors._data[i].god_mode_interval) {
 							clearInterval($gameActors._data[i].god_mode_interval);
@@ -1669,7 +1691,7 @@ window.addEventListener("keydown", function(event) {
 					}
 				}
 				
-				// reset to inital values
+				// reset to initial values
 				for (var name in Cheat_Menu.initial_values) {
 					Cheat_Menu[name] = Cheat_Menu.initial_values[name];
 				}
@@ -1705,22 +1727,19 @@ window.addEventListener("keydown", function(event) {
 				SoundManager.playSystemSound(2);
 			}
 		}
-
 		// navigate and activate cheats
 		else if (Cheat_Menu.cheat_menu_open) {
 			// move menu position
-			if (event.keyCode == Cheat_Menu.keyCodes.KEYCODE_TILDE.keyCode) {
-				Cheat_Menu.position++;
-				if (Cheat_Menu.position > 4) {
-					Cheat_Menu.position = 0;
-				}
+			if (Cheat_Menu.matches_key(event, Cheat_Menu.keyCodes.KEYCODE_TILDE)) {
+				Cheat_Menu.position = (Cheat_Menu.position + 1) % 5;
 				Cheat_Menu.update_menu();
 			}
-
 			else {
-				for (var keyCode in Cheat_Menu.keyCodes) {
-					if (Cheat_Menu.key_listeners[Cheat_Menu.keyCodes[keyCode].key_listener] && event.keyCode == Cheat_Menu.keyCodes[keyCode].keyCode) {
-						Cheat_Menu.key_listeners[Cheat_Menu.keyCodes[keyCode].key_listener](event);
+				for (var keyName in Cheat_Menu.keyCodes) {
+					var mapping = Cheat_Menu.keyCodes[keyName];
+					if (Cheat_Menu.key_listeners[mapping.key_listener] && Cheat_Menu.matches_key(event, mapping)) {
+						Cheat_Menu.key_listeners[mapping.key_listener](event);
+						break;
 					}
 				}
 			}

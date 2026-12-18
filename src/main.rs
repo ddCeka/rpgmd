@@ -35,7 +35,7 @@ struct Cli {
     assets_only: bool,
 
     /// Keep original archives and assets
-    #[arg(short, long)]
+    #[arg(long)]
     keep: bool,
 
     /// Preview actions without extraction

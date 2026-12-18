@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
 use regex::Regex;
 use serde::Deserialize;
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
@@ -82,4 +83,19 @@ pub fn decrypt_mv_mz_bytes(encrypted: &[u8], key: Option<&[u8]>, is_png: bool) -
     }
 
     Ok(out)
+}
+
+pub fn patch_system_json(raw_json: &[u8]) -> Result<Vec<u8>> {
+    let mut val: Value = serde_json::from_slice(raw_json).context("failed to parse System.json")?;
+
+    if let Some(obj) = val.as_object_mut() {
+        if obj.contains_key("hasEncryptedImages") {
+            obj.insert("hasEncryptedImages".to_string(), Value::Bool(false));
+        }
+        if obj.contains_key("hasEncryptedAudio") {
+            obj.insert("hasEncryptedAudio".to_string(), Value::Bool(false));
+        }
+    }
+
+    serde_json::to_vec_pretty(&val).context("failed to serialize patched System.json")
 }

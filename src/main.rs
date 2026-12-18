@@ -16,7 +16,7 @@ use walkdir::WalkDir;
     about = "Decrypt RPG Maker archives and encrypted assets"
 )]
 struct Cli {
-    /// Input game directory or archive file (.rgssad, .rgss2a, .rgss3a)
+    /// Input game directory or archive file
     #[arg(short, long)]
     input: PathBuf,
 
@@ -24,9 +24,13 @@ struct Cli {
     #[arg(short, long)]
     output: PathBuf,
 
-    /// Optional 32-character hex key for MV/MZ (auto-detected if omitted)
+    /// Optional 32-character hex key for MV/MZ
     #[arg(short, long)]
     key: Option<String>,
+
+    /// Only extract/decrypt encrypted assets
+    #[arg(long)]
+    assets_only: bool,
 
     /// Preview actions without writing files to disk
     #[arg(long)]
@@ -53,6 +57,7 @@ fn main() -> Result<()> {
     };
 
     let mut decrypted_count = 0;
+    let mut copied_count = 0;
 
     for entry in WalkDir::new(&cli.input).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
@@ -60,15 +65,22 @@ fn main() -> Result<()> {
             continue;
         }
 
-        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-        match ext.to_ascii_lowercase().as_str() {
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        match ext.as_str() {
             "rgssad" | "rgss2a" | "rgss3a" => {
-                let n = archive::extract_rgss_archive(path, &cli.output, cli.dry_run)?;
-                decrypted_count += n;
+                decrypted_count += archive::extract_rgss_archive(path, &cli.output, cli.dry_run)?;
+            }
+            "pak" => {
+                decrypted_count += pak::extract_pak_archive(path, &cli.output, cli.dry_run)?;
             }
             "rpgmvp" | "png_" | "rpgmvo" | "ogg_" | "rpgmvm" | "m4a_" => {
-                let is_png = matches!(ext.to_ascii_lowercase().as_str(), "rpgmvp" | "png_");
-                let new_ext = match ext.to_ascii_lowercase().as_str() {
+                let is_png = matches!(ext.as_str(), "rpgmvp" | "png_");
+                let new_ext = match ext.as_str() {
                     "rpgmvp" | "png_" => "png",
                     "rpgmvo" | "ogg_" => "ogg",
                     "rpgmvm" | "m4a_" => "m4a",
@@ -90,22 +102,43 @@ fn main() -> Result<()> {
                 }
                 decrypted_count += 1;
             }
-            "pak" => {
-                let n = pak::extract_pak_archive(path, &cli.output, cli.dry_run)?;
-                decrypted_count += n;
+            _ if !cli.assets_only => {
+                let rel = path.strip_prefix(&cli.input)?;
+                let dest = cli.output.join(rel);
+                let is_system_json = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("System.json"));
+
+                if !cli.dry_run {
+                    if let Some(parent) = dest.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    if is_system_json {
+                        let raw = fs::read(path)?;
+                        let patched = web_assets::patch_system_json(&raw)?;
+                        fs::write(&dest, patched)?;
+                    } else {
+                        fs::copy(path, &dest).with_context(|| {
+                            format!("failed to copy {} to {}", path.display(), dest.display())
+                        })?;
+                    }
+                }
+                copied_count += 1;
             }
             _ => {}
         }
     }
 
+    let verb = if cli.dry_run {
+        "Would process"
+    } else {
+        "Processed"
+    };
     println!(
-        "{} {decrypted_count} asset(s) into {}",
-        if cli.dry_run {
-            "Would process"
-        } else {
-            "Processed"
-        },
+        "{verb} {decrypted_count} encrypted asset(s) and copied {copied_count} file(s) into {}",
         cli.output.display()
     );
+
     Ok(())
 }

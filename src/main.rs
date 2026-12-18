@@ -39,6 +39,15 @@ struct Cli {
     #[arg(long)]
     keep: bool,
 
+    /// Only inject or remove plugins
+    #[arg(
+        short,
+        long,
+        visible_alias = "no-decrypt",
+        conflicts_with = "assets_only"
+    )]
+    plugin_only: bool,
+
     /// Inject Cheat_Menu plugin for MV/MZ
     #[arg(short, long)]
     cheat_menu: bool,
@@ -65,6 +74,25 @@ fn main() -> Result<()> {
             .to_path_buf(),
         None => cli.input.clone(),
     };
+
+    if cli.cheat_menu || cli.remove_cheat_menu {
+        cheat_menu::ensure_mv_mz_target(&cli.input)?;
+    }
+
+    if cli.plugin_only {
+        if !cli.cheat_menu && !cli.remove_cheat_menu {
+            anyhow::bail!(
+                "--plugin-only (-p) requires --cheat-menu (-c) or --remove-cheat-menu (-r)"
+            );
+        }
+
+        if cli.cheat_menu {
+            cheat_menu::inject(&cli.input, &output_dir, cli.dry_run)?;
+        } else {
+            cheat_menu::remove(&cli.input, &output_dir, cli.dry_run)?;
+        }
+        return Ok(());
+    }
 
     if cli.input.is_file() {
         let ext = cli.input.extension().and_then(|s| s.to_str()).unwrap_or("");
@@ -197,18 +225,10 @@ fn main() -> Result<()> {
         copied_count.load(Ordering::Relaxed),
         output_dir.display()
     );
-    if cli.cheat_menu || cli.remove_cheat_menu {
-        let lookup = if cli.dry_run && cli.input.is_dir() {
-            &cli.input
-        } else {
-            &output_dir
-        };
-
-        if cli.cheat_menu {
-            cheat_menu::inject(lookup, &output_dir, cli.dry_run)?;
-        } else {
-            cheat_menu::remove(lookup, &output_dir, cli.dry_run)?;
-        }
+    if cli.cheat_menu {
+        cheat_menu::inject(&cli.input, &output_dir, cli.dry_run)?;
+    } else if cli.remove_cheat_menu {
+        cheat_menu::remove(&cli.input, &output_dir, cli.dry_run)?;
     }
 
     Ok(())

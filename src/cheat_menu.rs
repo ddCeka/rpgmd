@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 const CHEAT_MENU_JS: &str = include_str!("assets/Cheat_Menu.js");
 const CHEAT_MENU_CSS: &str = include_str!("assets/Cheat_Menu.css");
 
-fn find_plugins_manifest(base_dir: &Path) -> Option<PathBuf> {
+pub fn find_plugins_manifest(base_dir: &Path) -> Option<PathBuf> {
     [
         base_dir.join("plugins.js"),
         base_dir.join("js/plugins.js"),
@@ -16,10 +16,25 @@ fn find_plugins_manifest(base_dir: &Path) -> Option<PathBuf> {
     .find(|p| p.is_file())
 }
 
+pub fn ensure_mv_mz_target(input: &Path) -> Result<()> {
+    if input.is_file() {
+        bail!(
+            "--cheat-menu and --remove-cheat-menu require an RPG Maker MV/MZ game directory, not a single archive file"
+        );
+    }
+    if find_plugins_manifest(input).is_none() {
+        bail!(
+            "Cheat Menu only supports RPG Maker MV/MZ games (plugins.js not found in {})",
+            input.display()
+        );
+    }
+    Ok(())
+}
+
 pub fn inject(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()> {
     let manifest_path = find_plugins_manifest(search_dir).with_context(|| {
         format!(
-            "plugins.js not found in {} (is this an RPG Maker MV/MZ game?)",
+            "plugins.js not found in {} (Cheat Menu only supports RPG Maker MV/MZ)",
             search_dir.display()
         )
     })?;
@@ -62,6 +77,19 @@ pub fn inject(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()>
         return Ok(());
     }
 
+    if !target_manifest.exists() {
+        if let Some(parent) = target_manifest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&manifest_path, &target_manifest).with_context(|| {
+            format!(
+                "failed to copy {} to {}",
+                manifest_path.display(),
+                target_manifest.display()
+            )
+        })?;
+    }
+
     let backup_path = target_manifest.with_extension("js.bak");
     if !backup_path.exists() {
         fs::copy(&target_manifest, &backup_path)
@@ -92,7 +120,7 @@ pub fn inject(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()>
 pub fn remove(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()> {
     let manifest_path = find_plugins_manifest(search_dir).with_context(|| {
         format!(
-            "plugins.js not found in {} (is this an RPG Maker MV/MZ game?)",
+            "plugins.js not found in {} (Cheat Menu only supports RPG Maker MV/MZ)",
             search_dir.display()
         )
     })?;
@@ -117,6 +145,13 @@ pub fn remove(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()>
             target_plugins_dir.display()
         );
         return Ok(());
+    }
+
+    if !target_manifest.exists() {
+        if let Some(parent) = target_manifest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&manifest_path, &target_manifest)?;
     }
 
     if backup_path.exists() {

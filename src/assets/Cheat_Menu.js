@@ -1643,20 +1643,20 @@ window.addEventListener("resize", Cheat_Menu.position_menu);
 // Key codes (supports Desktop NW.js + Android JoiPlay KeyEvent codes)
 if (typeof Cheat_Menu.keyCodes == "undefined") { Cheat_Menu.keyCodes = {}; }
 
-Cheat_Menu.keyCodes.KEYCODE_0     = { keyCode: 48,    key: "0", key_listener: 0 };
-Cheat_Menu.keyCodes.KEYCODE_1     = { keyCode: 49,    key: "1", key_listener: 1 };
-Cheat_Menu.keyCodes.KEYCODE_2     = { keyCode: 50,    key: "2", key_listener: 2 };
-Cheat_Menu.keyCodes.KEYCODE_3     = { keyCode: 51,    key: "3", key_listener: 3 };
-Cheat_Menu.keyCodes.KEYCODE_4     = { keyCode: 52,    key: "4", key_listener: 4 };
-Cheat_Menu.keyCodes.KEYCODE_5     = { keyCode: 53,    key: "5", key_listener: 5 };
-Cheat_Menu.keyCodes.KEYCODE_6     = { keyCode: 54,    key: "6", key_listener: 6 };
-Cheat_Menu.keyCodes.KEYCODE_7     = { keyCode: 55,    key: "7", key_listener: 7 };
-Cheat_Menu.keyCodes.KEYCODE_8     = { keyCode: 56,    key: "8", key_listener: 8 };
-Cheat_Menu.keyCodes.KEYCODE_9     = { keyCode: 57,    key: "9", key_listener: 9 };
-Cheat_Menu.keyCodes.KEYCODE_MINUS = { keyCode: 189,   key: "-", key_listener: '-' };
-Cheat_Menu.keyCodes.KEYCODE_EQUAL = { keyCode: 187,   key: "=", key_listener: '=' };
-Cheat_Menu.keyCodes.KEYCODE_TILDE = { keyCode: 192,   key: "`", key_listener: '`' };
-
+Cheat_Menu.keyCodes.KEYCODE_0     = { keyCode: 48,    key: "0",    key_listener: 0 };
+Cheat_Menu.keyCodes.KEYCODE_1     = { keyCode: 49,    key: "1",    key_listener: 1 };
+Cheat_Menu.keyCodes.KEYCODE_2     = { keyCode: 50,    key: "2",    key_listener: 2 };
+Cheat_Menu.keyCodes.KEYCODE_3     = { keyCode: 51,    key: "3",    key_listener: 3 };
+Cheat_Menu.keyCodes.KEYCODE_4     = { keyCode: 52,    key: "4",    key_listener: 4 };
+Cheat_Menu.keyCodes.KEYCODE_5     = { keyCode: 53,    key: "5",    key_listener: 5 };
+Cheat_Menu.keyCodes.KEYCODE_6     = { keyCode: 54,    key: "6",    key_listener: 6 };
+Cheat_Menu.keyCodes.KEYCODE_7     = { keyCode: 55,    key: "7",    key_listener: 7 };
+Cheat_Menu.keyCodes.KEYCODE_8     = { keyCode: 56,    key: "8",    key_listener: 8 };
+Cheat_Menu.keyCodes.KEYCODE_9     = { keyCode: 57,    key: "9",    key_listener: 9 };
+Cheat_Menu.keyCodes.KEYCODE_MINUS = { keyCode: 189,   key: "-",    key_listener: '-' };
+Cheat_Menu.keyCodes.KEYCODE_EQUAL = { keyCode: 187,   key: "=",    key_listener: '=' };
+Cheat_Menu.keyCodes.KEYCODE_TILDE = { keyCode: 192,   key: "`",    key_listener: '`' };
+Cheat_Menu.keyCodes.KEYCODE_HOME  = { keyCode: 36,    key: "Home", key_listener: 'HOME'};
 Cheat_Menu.key_listeners = {};
 
 Cheat_Menu.matches_key = function(event, mapping) {
@@ -1686,8 +1686,8 @@ window.addEventListener("keydown", function(event) {
 		}, 100);
 	}
 	else if (Cheat_Menu.overlay_openable && !event.altKey && !event.ctrlKey && !event.shiftKey) {
-		// open and close menu
-		if (Cheat_Menu.matches_key(event, Cheat_Menu.keyCodes.KEYCODE_1)) {
+		// open and close menu (supports both '1' and JoiPlay's 'HOME' button)
+		if (Cheat_Menu.matches_key(event, Cheat_Menu.keyCodes.KEYCODE_1) || Cheat_Menu.matches_key(event, Cheat_Menu.keyCodes.KEYCODE_HOME)) {
 			if (!Cheat_Menu.initialized) {
 				for (var i = 0; i < $gameActors._data.length; i++) {
 					if ($gameActors._data[i]) {

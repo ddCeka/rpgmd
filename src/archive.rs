@@ -5,7 +5,7 @@ use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
 const DEFAULT_RGSSAD_KEY: u32 = 0xDEAD_CAFE;
-const IO_BUF_SIZE: usize = 64 * 1024;
+const IO_BUF_SIZE: usize = 16 * 1024;
 
 pub fn safe_join(base: &Path, untrusted_rel: &str) -> Result<PathBuf> {
     let normalized = untrusted_rel.replace('\\', "/");
@@ -171,7 +171,8 @@ fn stream_decrypted_entry<R: Read + Seek>(
 ) -> Result<()> {
     let dest = safe_join(out_dir, entry_name)?;
     if dry_run {
-        reader.seek(SeekFrom::Current(remaining as i64))?;
+        let skip = i64::try_from(remaining).context("archive entry too large to seek")?;
+        reader.seek(SeekFrom::Current(skip))?;
         return Ok(());
     }
 
@@ -181,7 +182,7 @@ fn stream_decrypted_entry<R: Read + Seek>(
     let mut writer = BufWriter::with_capacity(IO_BUF_SIZE, File::create(&dest)?);
 
     while remaining > 0 {
-        let to_read = (remaining.min(buf.len() as u64)) as usize;
+        let to_read = usize::try_from(remaining.min(buf.len() as u64)).unwrap_or(buf.len());
         let aligned_read = if remaining > to_read as u64 {
             to_read & !3
         } else {

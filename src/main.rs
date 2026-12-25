@@ -9,6 +9,7 @@ use clap::Parser;
 use rayon::prelude::*;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use walkdir::WalkDir;
 
@@ -129,6 +130,7 @@ fn main() -> Result<()> {
 
     let decrypted_count = AtomicUsize::new(0);
     let copied_count = AtomicUsize::new(0);
+    let to_remove = Mutex::new(Vec::new());
 
     files.par_iter().try_for_each(|path| -> Result<()> {
         let ext = path
@@ -141,14 +143,14 @@ fn main() -> Result<()> {
             "rgssad" | "rgss2a" | "rgss3a" => {
                 let n = archive::extract_rgss_archive(path, &output_dir, cli.dry_run)?;
                 if should_remove_originals {
-                    fs::remove_file(path)?;
+                    to_remove.lock().unwrap().push(path.clone());
                 }
                 decrypted_count.fetch_add(n, Ordering::Relaxed);
             }
             "pak" if pak::is_rpgm_pak(path) => {
                 let n = pak::extract_pak_archive(path, &output_dir, cli.dry_run)?;
                 if should_remove_originals {
-                    fs::remove_file(path)?;
+                    to_remove.lock().unwrap().push(path.clone());
                 }
                 decrypted_count.fetch_add(n, Ordering::Relaxed);
             }
@@ -164,18 +166,9 @@ fn main() -> Result<()> {
                 let rel = path.strip_prefix(&cli.input)?;
                 let dest = output_dir.join(rel).with_extension(new_ext);
 
-                let data =
-                    fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
-                let plain = web_assets::decrypt_mv_mz_bytes(&data, key.as_deref(), is_png)?;
-
-                if !cli.dry_run {
-                    if let Some(parent) = dest.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    fs::write(&dest, plain)?;
-                    if should_remove_originals {
-                        fs::remove_file(path)?;
-                    }
+                web_assets::decrypt_mv_mz_file(path, &dest, key.as_ref(), is_png, cli.dry_run)?;
+                if should_remove_originals {
+                    to_remove.lock().unwrap().push(path.clone());
                 }
                 decrypted_count.fetch_add(1, Ordering::Relaxed);
             }
@@ -213,6 +206,13 @@ fn main() -> Result<()> {
 
         Ok(())
     })?;
+
+    if should_remove_originals {
+        for path in to_remove.into_inner().unwrap() {
+            fs::remove_file(&path)
+                .with_context(|| format!("failed to remove original {}", path.display()))?;
+        }
+    }
 
     let verb = if cli.dry_run {
         "Would process"

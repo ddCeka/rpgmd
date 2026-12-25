@@ -1,9 +1,11 @@
 use crate::crypto::{derive_vxace_key_from_seed, xor_decrypt_stream};
 use anyhow::{Context, Result, bail};
-use std::fs;
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
 const DEFAULT_RGSSAD_KEY: u32 = 0xDEAD_CAFE;
+const IO_BUF_SIZE: usize = 64 * 1024;
 
 pub fn safe_join(base: &Path, untrusted_rel: &str) -> Result<PathBuf> {
     let normalized = untrusted_rel.replace('\\', "/");
@@ -27,119 +29,177 @@ pub fn safe_join(base: &Path, untrusted_rel: &str) -> Result<PathBuf> {
 }
 
 pub fn extract_rgss_archive(archive_path: &Path, out_dir: &Path, dry_run: bool) -> Result<usize> {
-    let buf = fs::read(archive_path)
-        .with_context(|| format!("failed to read archive {}", archive_path.display()))?;
+    let file = File::open(archive_path)
+        .with_context(|| format!("failed to open archive {}", archive_path.display()))?;
+    let file_len = file.metadata()?.len();
+    let mut reader = BufReader::with_capacity(IO_BUF_SIZE, file);
 
-    if buf.len() < 8 || &buf[0..7] != b"RGSSAD\0" {
+    let mut header = [0u8; 8];
+    if reader.read_exact(&mut header).is_err() || &header[0..7] != b"RGSSAD\0" {
         bail!("invalid RGSSAD header in {}", archive_path.display());
     }
 
-    match buf[7] {
-        1 | 2 => extract_v1_v2(&buf[8..], out_dir, dry_run),
-        3 => extract_v3(&buf[8..], out_dir, dry_run),
+    match header[7] {
+        1 | 2 => extract_v1_v2(&mut reader, file_len, out_dir, dry_run),
+        3 => extract_v3(&mut reader, file_len, out_dir, dry_run),
         v => bail!("unsupported RGSSAD archive version: {v}"),
     }
 }
 
-fn extract_v1_v2(data: &[u8], out_dir: &Path, dry_run: bool) -> Result<usize> {
-    let mut pos = 0;
+fn extract_v1_v2<R: Read + Seek>(
+    reader: &mut R,
+    file_len: u64,
+    out_dir: &Path,
+    dry_run: bool,
+) -> Result<usize> {
     let mut key = DEFAULT_RGSSAD_KEY;
     let mut count = 0;
+    let mut stream_buf = [0u8; IO_BUF_SIZE];
 
-    while pos < data.len() {
-        if pos + 4 > data.len() {
-            bail!("truncated entry name length");
-        }
-        let name_len = (u32::from_le_bytes(data[pos..pos + 4].try_into()?) ^ key) as usize;
+    while reader.stream_position()? < file_len {
+        let name_len = (read_u32_le(reader).context("truncated entry name length")? ^ key) as usize;
         key = key.wrapping_mul(7).wrapping_add(3);
-        pos += 4;
 
-        if pos + name_len + 4 > data.len() {
-            bail!("truncated entry name or data length");
+        if name_len > 4096 {
+            bail!("unreasonable entry name length: {name_len}");
         }
 
-        let mut name_bytes = data[pos..pos + name_len].to_vec();
+        let mut name_bytes = vec![0u8; name_len];
+        reader
+            .read_exact(&mut name_bytes)
+            .context("truncated entry name")?;
         for b in &mut name_bytes {
             *b ^= (key & 0xFF) as u8;
             key = key.wrapping_mul(7).wrapping_add(3);
         }
         let entry_name = String::from_utf8(name_bytes).context("invalid UTF-8 entry name")?;
-        pos += name_len;
 
-        let data_len = (u32::from_le_bytes(data[pos..pos + 4].try_into()?) ^ key) as usize;
+        let data_len = (read_u32_le(reader).context("truncated entry data length")? ^ key) as u64;
         key = key.wrapping_mul(7).wrapping_add(3);
-        pos += 4;
 
-        if pos + data_len > data.len() {
+        let pos = reader.stream_position()?;
+        let Some(end) = pos.checked_add(data_len) else {
+            bail!("integer overflow in entry {entry_name}");
+        };
+        if end > file_len {
             bail!("truncated entry payload for {entry_name}");
         }
 
-        let mut payload = data[pos..pos + data_len].to_vec();
-        xor_decrypt_stream(&mut payload, key);
-        pos += data_len;
-
-        write_entry(out_dir, &entry_name, &payload, dry_run)?;
+        stream_decrypted_entry(
+            reader,
+            out_dir,
+            &entry_name,
+            data_len,
+            key,
+            dry_run,
+            &mut stream_buf,
+        )?;
         count += 1;
     }
 
     Ok(count)
 }
 
-fn extract_v3(data: &[u8], out_dir: &Path, dry_run: bool) -> Result<usize> {
-    if data.len() < 4 {
-        bail!("truncated RGSS3A seed");
-    }
-    let seed = u32::from_le_bytes(data[0..4].try_into()?);
+fn extract_v3<R: Read + Seek>(
+    reader: &mut R,
+    file_len: u64,
+    out_dir: &Path,
+    dry_run: bool,
+) -> Result<usize> {
+    let seed = read_u32_le(reader).context("truncated RGSS3A seed")?;
     let base_key = derive_vxace_key_from_seed(seed);
-    let mut pos = 4;
+    let key_bytes = base_key.to_le_bytes();
     let mut count = 0;
+    let mut stream_buf = [0u8; IO_BUF_SIZE];
 
-    while pos + 16 <= data.len() {
-        let offset = u32::from_le_bytes(data[pos..pos + 4].try_into()?) ^ base_key;
+    while reader.stream_position()? + 16 <= file_len {
+        let offset = (read_u32_le(reader)? ^ base_key) as u64;
         if offset == 0 {
             break;
         }
-        let size = (u32::from_le_bytes(data[pos + 4..pos + 8].try_into()?) ^ base_key) as usize;
-        let entry_key = u32::from_le_bytes(data[pos + 8..pos + 12].try_into()?) ^ base_key;
-        let name_len =
-            (u32::from_le_bytes(data[pos + 12..pos + 16].try_into()?) ^ base_key) as usize;
-        pos += 16;
+        let size = (read_u32_le(reader)? ^ base_key) as u64;
+        let entry_key = read_u32_le(reader)? ^ base_key;
+        let name_len = (read_u32_le(reader)? ^ base_key) as usize;
 
-        if pos + name_len > data.len() {
-            bail!("truncated RGSS3A entry name");
+        if name_len > 4096 {
+            bail!("unreasonable RGSS3A entry name length: {name_len}");
         }
 
-        let key_bytes = base_key.to_le_bytes();
-        let name_bytes: Vec<u8> = data[pos..pos + name_len]
-            .iter()
-            .enumerate()
-            .map(|(i, b)| b ^ key_bytes[i % 4])
-            .collect();
+        let mut name_bytes = vec![0u8; name_len];
+        reader
+            .read_exact(&mut name_bytes)
+            .context("truncated RGSS3A entry name")?;
+        for (i, b) in name_bytes.iter_mut().enumerate() {
+            *b ^= key_bytes[i % 4];
+        }
         let entry_name = String::from_utf8(name_bytes).context("invalid UTF-8 entry name")?;
-        pos += name_len;
 
-        let data_start = (offset as usize).saturating_sub(8);
-        if data_start + size > data.len() {
+        let Some(end) = offset.checked_add(size) else {
+            bail!("integer overflow in entry {entry_name}");
+        };
+        if end > file_len {
             bail!("entry {entry_name} points past end of archive");
         }
 
-        let mut payload = data[data_start..data_start + size].to_vec();
-        xor_decrypt_stream(&mut payload, entry_key);
+        let table_pos = reader.stream_position()?;
+        reader.seek(SeekFrom::Start(offset))?;
+        stream_decrypted_entry(
+            reader,
+            out_dir,
+            &entry_name,
+            size,
+            entry_key,
+            dry_run,
+            &mut stream_buf,
+        )?;
+        reader.seek(SeekFrom::Start(table_pos))?;
 
-        write_entry(out_dir, &entry_name, &payload, dry_run)?;
         count += 1;
     }
 
     Ok(count)
 }
 
-fn write_entry(out_dir: &Path, entry_name: &str, payload: &[u8], dry_run: bool) -> Result<()> {
+fn stream_decrypted_entry<R: Read + Seek>(
+    reader: &mut R,
+    out_dir: &Path,
+    entry_name: &str,
+    mut remaining: u64,
+    mut key: u32,
+    dry_run: bool,
+    buf: &mut [u8; IO_BUF_SIZE],
+) -> Result<()> {
     let dest = safe_join(out_dir, entry_name)?;
-    if !dry_run {
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&dest, payload)?;
+    if dry_run {
+        reader.seek(SeekFrom::Current(remaining as i64))?;
+        return Ok(());
     }
+
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut writer = BufWriter::with_capacity(IO_BUF_SIZE, File::create(&dest)?);
+
+    while remaining > 0 {
+        let to_read = (remaining.min(buf.len() as u64)) as usize;
+        let aligned_read = if remaining > to_read as u64 {
+            to_read & !3
+        } else {
+            to_read
+        };
+
+        reader.read_exact(&mut buf[..aligned_read])?;
+        key = xor_decrypt_stream(&mut buf[..aligned_read], key);
+        writer.write_all(&buf[..aligned_read])?;
+        remaining -= aligned_read as u64;
+    }
+
+    writer.flush()?;
     Ok(())
+}
+
+fn read_u32_le<R: Read>(reader: &mut R) -> Result<u32> {
+    let mut b = [0u8; 4];
+    reader.read_exact(&mut b)?;
+    Ok(u32::from_le_bytes(b))
 }

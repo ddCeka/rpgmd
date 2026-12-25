@@ -20,10 +20,9 @@ Inspired by [rpgm-decrypt](https://github.com/rolanfreeman6-png/rpgm-decrypt), `
 - **Automatic Key Discovery:** Extracts the encryption key from `data/System.json` or `js/rpg_core.js` automatically (with keyless PNG header restoration fallback).
 - **Playable Output:** Automatically sets `"hasEncryptedImages": false` and `"hasEncryptedAudio": false` in `System.json` so the game runs immediately from the decrypted files.
 - **Built-In Cheat Menu Injector (MV/MZ):** Optionally injects or removes a `Cheat_Menu` plugin (`plugins.js` + `Cheat_Menu.js`/`.css`) with automatic `.bak` backup and restoration, ideal for desktop NW.js and Android JoiPlay.
-- **Safe Archive Unpacking:** Validates archive paths to prevent Zip-Slip directory traversal and safely ignores Chromium/NW.js DataPack `.pak` files (such as `locales/*.pak`).
-- **Fast & Self-Contained:** Uses `rayon` for multi-threaded asset decryption and pure-Rust `flate2` for zlib decompression, with embedded plugin assets and no external runtime DLLs or shared libraries required.
 - **Streaming & Low Memory:** Streams large `.rgss3a`/`.pak` archives and audio/image files using constant ~16 KB per-thread buffers instead of loading entire archives into RAM, alongside multi-threaded traversal via `rayon`.
 - **Safe Archive Unpacking:** Validates archive paths to prevent Zip-Slip directory traversal, defers in-place deletion of originals until the entire run succeeds, and safely ignores Chromium/NW.js DataPack `.pak` files (such as `locales/*.pak`).
+- **Fast & Self-Contained:** Uses `rayon` for multi-threaded asset decryption and pure-Rust `flate2` for zlib decompression, with embedded plugin assets and no external runtime DLLs or shared libraries required.
 
 ## Installation
 

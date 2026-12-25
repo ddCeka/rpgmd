@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use walkdir::WalkDir;
 
 #[derive(Parser, Debug)]
+#[allow(clippy::struct_excessive_bools)]
 #[command(
     name = "rpgmd",
     version,
@@ -109,8 +110,12 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    process_directory(&cli, &output_dir)
+}
+
+fn process_directory(cli: &Cli, output_dir: &Path) -> Result<()> {
     if !cli.dry_run {
-        fs::create_dir_all(&output_dir)?;
+        fs::create_dir_all(output_dir)?;
     }
 
     let in_place = cli.input.canonicalize().ok() == output_dir.canonicalize().ok();
@@ -121,91 +126,90 @@ fn main() -> Result<()> {
         None => web_assets::discover_key(&cli.input).ok(),
     };
 
-    let files: Vec<PathBuf> = WalkDir::new(&cli.input)
-        .into_iter()
-        .filter_map(std::result::Result::ok)
-        .filter(|e| e.path().is_file())
-        .map(walkdir::DirEntry::into_path)
-        .collect();
-
     let decrypted_count = AtomicUsize::new(0);
     let copied_count = AtomicUsize::new(0);
     let to_remove = Mutex::new(Vec::new());
 
-    files.par_iter().try_for_each(|path| -> Result<()> {
-        let ext = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
+    WalkDir::new(&cli.input)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_file())
+        .par_bridge()
+        .try_for_each(|entry| -> Result<()> {
+            let path = entry.path();
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
 
-        match ext.as_str() {
-            "rgssad" | "rgss2a" | "rgss3a" => {
-                let n = archive::extract_rgss_archive(path, &output_dir, cli.dry_run)?;
-                if should_remove_originals {
-                    to_remove.lock().unwrap().push(path.clone());
-                }
-                decrypted_count.fetch_add(n, Ordering::Relaxed);
-            }
-            "pak" if pak::is_rpgm_pak(path) => {
-                let n = pak::extract_pak_archive(path, &output_dir, cli.dry_run)?;
-                if should_remove_originals {
-                    to_remove.lock().unwrap().push(path.clone());
-                }
-                decrypted_count.fetch_add(n, Ordering::Relaxed);
-            }
-            "rpgmvp" | "png_" | "rpgmvo" | "ogg_" | "rpgmvm" | "m4a_" => {
-                let is_png = matches!(ext.as_str(), "rpgmvp" | "png_");
-                let new_ext = match ext.as_str() {
-                    "rpgmvp" | "png_" => "png",
-                    "rpgmvo" | "ogg_" => "ogg",
-                    "rpgmvm" | "m4a_" => "m4a",
-                    _ => unreachable!(),
-                };
-
-                let rel = path.strip_prefix(&cli.input)?;
-                let dest = output_dir.join(rel).with_extension(new_ext);
-
-                web_assets::decrypt_mv_mz_file(path, &dest, key.as_ref(), is_png, cli.dry_run)?;
-                if should_remove_originals {
-                    to_remove.lock().unwrap().push(path.clone());
-                }
-                decrypted_count.fetch_add(1, Ordering::Relaxed);
-            }
-            _ if !cli.assets_only => {
-                let is_system_json = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.eq_ignore_ascii_case("System.json"));
-
-                if in_place && !is_system_json {
-                    return Ok(());
-                }
-
-                let rel = path.strip_prefix(&cli.input)?;
-                let dest = output_dir.join(rel);
-
-                if !cli.dry_run {
-                    if let Some(parent) = dest.parent() {
-                        fs::create_dir_all(parent)?;
+            match ext.as_str() {
+                "rgssad" | "rgss2a" | "rgss3a" => {
+                    let n = archive::extract_rgss_archive(path, output_dir, cli.dry_run)?;
+                    if should_remove_originals {
+                        to_remove.lock().unwrap().push(path.to_path_buf());
                     }
-                    if is_system_json {
-                        let raw = fs::read(path)?;
-                        let patched = web_assets::patch_system_json(&raw)?;
-                        fs::write(&dest, patched)?;
-                    } else {
-                        fs::copy(path, &dest).with_context(|| {
-                            format!("failed to copy {} to {}", path.display(), dest.display())
-                        })?;
-                    }
+                    decrypted_count.fetch_add(n, Ordering::Relaxed);
                 }
-                copied_count.fetch_add(1, Ordering::Relaxed);
-            }
-            _ => {}
-        }
+                "pak" if pak::is_rpgm_pak(path) => {
+                    let n = pak::extract_pak_archive(path, output_dir, cli.dry_run)?;
+                    if should_remove_originals {
+                        to_remove.lock().unwrap().push(path.to_path_buf());
+                    }
+                    decrypted_count.fetch_add(n, Ordering::Relaxed);
+                }
+                "rpgmvp" | "png_" | "rpgmvo" | "ogg_" | "rpgmvm" | "m4a_" => {
+                    let is_png = matches!(ext.as_str(), "rpgmvp" | "png_");
+                    let new_ext = match ext.as_str() {
+                        "rpgmvp" | "png_" => "png",
+                        "rpgmvo" | "ogg_" => "ogg",
+                        "rpgmvm" | "m4a_" => "m4a",
+                        _ => unreachable!(),
+                    };
 
-        Ok(())
-    })?;
+                    let rel = path.strip_prefix(&cli.input)?;
+                    let dest = output_dir.join(rel).with_extension(new_ext);
+
+                    web_assets::decrypt_mv_mz_file(path, &dest, key.as_ref(), is_png, cli.dry_run)?;
+                    if should_remove_originals {
+                        to_remove.lock().unwrap().push(path.to_path_buf());
+                    }
+                    decrypted_count.fetch_add(1, Ordering::Relaxed);
+                }
+                _ if !cli.assets_only => {
+                    let is_system_json = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.eq_ignore_ascii_case("System.json"));
+
+                    if in_place && !is_system_json {
+                        return Ok(());
+                    }
+
+                    let rel = path.strip_prefix(&cli.input)?;
+                    let dest = output_dir.join(rel);
+
+                    if !cli.dry_run {
+                        if let Some(parent) = dest.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        if is_system_json {
+                            let raw = fs::read(path)?;
+                            let patched = web_assets::patch_system_json(&raw)?;
+                            fs::write(&dest, patched)?;
+                        } else {
+                            fs::copy(path, &dest).with_context(|| {
+                                format!("failed to copy {} to {}", path.display(), dest.display())
+                            })?;
+                        }
+                    }
+                    copied_count.fetch_add(1, Ordering::Relaxed);
+                }
+                _ => {}
+            }
+
+            Ok(())
+        })?;
 
     if should_remove_originals {
         for path in to_remove.into_inner().unwrap() {
@@ -226,9 +230,9 @@ fn main() -> Result<()> {
         output_dir.display()
     );
     if cli.cheat_menu {
-        cheat_menu::inject(&cli.input, &output_dir, cli.dry_run)?;
+        cheat_menu::inject(&cli.input, output_dir, cli.dry_run)?;
     } else if cli.remove_cheat_menu {
-        cheat_menu::remove(&cli.input, &output_dir, cli.dry_run)?;
+        cheat_menu::remove(&cli.input, output_dir, cli.dry_run)?;
     }
 
     Ok(())

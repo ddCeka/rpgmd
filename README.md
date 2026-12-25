@@ -1,6 +1,6 @@
 # rpgmd
 
-A fast, zero-dependency CLI tool written in Rust for decrypting and unpacking RPG Maker archives and encrypted assets.
+A fast, self-contained CLI tool written in Rust for decrypting and unpacking RPG Maker archives and encrypted assets.
 
 Inspired by [rpgm-decrypt](https://github.com/rolanfreeman6-png/rpgm-decrypt), `rpgmd` is built as a standalone Unix-style command-line utility designed for in-place extraction, automatic `System.json` patching, optional MV/MZ Cheat Menu injection, and parallel file processing.
 
@@ -22,8 +22,14 @@ Inspired by [rpgm-decrypt](https://github.com/rolanfreeman6-png/rpgm-decrypt), `
 - **Built-In Cheat Menu Injector (MV/MZ):** Optionally injects or removes a `Cheat_Menu` plugin (`plugins.js` + `Cheat_Menu.js`/`.css`) with automatic `.bak` backup and restoration, ideal for desktop NW.js and Android JoiPlay.
 - **Safe Archive Unpacking:** Validates archive paths to prevent Zip-Slip directory traversal and safely ignores Chromium/NW.js DataPack `.pak` files (such as `locales/*.pak`).
 - **Fast & Self-Contained:** Uses `rayon` for multi-threaded asset decryption and pure-Rust `flate2` for zlib decompression, with embedded plugin assets and no external runtime DLLs or shared libraries required.
+- **Streaming & Low Memory:** Streams large `.rgss3a`/`.pak` archives and audio/image files using constant ~16 KB per-thread buffers instead of loading entire archives into RAM, alongside multi-threaded traversal via `rayon`.
+- **Safe Archive Unpacking:** Validates archive paths to prevent Zip-Slip directory traversal, defers in-place deletion of originals until the entire run succeeds, and safely ignores Chromium/NW.js DataPack `.pak` files (such as `locales/*.pak`).
 
 ## Installation
+
+### Prebuilt Binaries
+
+Download prebuilt binaries for **Linux** (`x86_64-gnu` / static `x86_64-musl`) and **Windows** (`x86_64-msvc`) from the [Releases](https://github.com/ddCeka/rpgmd/releases/latest) page.
 
 ### From Source (via Cargo)
 

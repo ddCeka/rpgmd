@@ -3,8 +3,18 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const CHEAT_MENU_PLUGIN_NAME: &str = "Cheat_Menu";
 const CHEAT_MENU_JS: &str = include_str!("assets/Cheat_Menu.js");
 const CHEAT_MENU_CSS: &str = include_str!("assets/Cheat_Menu.css");
+
+struct PluginPaths {
+    source_manifest: PathBuf,
+    target_manifest: PathBuf,
+    target_plugins_dir: PathBuf,
+    backup_manifest: PathBuf,
+    js_file: PathBuf,
+    css_file: PathBuf,
+}
 
 pub fn find_plugins_manifest(base_dir: &Path) -> Option<PathBuf> {
     [
@@ -31,39 +41,52 @@ pub fn ensure_mv_mz_target(input: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn inject(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()> {
-    let manifest_path = find_plugins_manifest(search_dir).with_context(|| {
+fn resolve_plugin_paths(search_dir: &Path, target_dir: &Path) -> Result<PluginPaths> {
+    let source_manifest = find_plugins_manifest(search_dir).with_context(|| {
         format!(
             "plugins.js not found in {} (Cheat Menu only supports RPG Maker MV/MZ)",
             search_dir.display()
         )
     })?;
 
-    let rel_manifest = manifest_path
+    let rel_manifest = source_manifest
         .strip_prefix(search_dir)
-        .unwrap_or(&manifest_path);
+        .unwrap_or(&source_manifest);
     let target_manifest = target_dir.join(rel_manifest);
     let target_plugins_dir = target_manifest
         .parent()
         .context("invalid plugins.js parent path")?
         .join("plugins");
 
-    let raw = fs::read_to_string(&manifest_path)
-        .with_context(|| format!("failed to read {}", manifest_path.display()))?;
+    let backup_manifest = target_manifest.with_extension("js.bak");
+    let js_file = target_plugins_dir.join("Cheat_Menu.js");
+    let css_file = target_plugins_dir.join("Cheat_Menu.css");
 
-    let (_, after_eq) = raw
-        .split_once('=')
-        .with_context(|| format!("invalid $plugins assignment in {}", manifest_path.display()))?;
+    Ok(PluginPaths {
+        source_manifest,
+        target_manifest,
+        target_plugins_dir,
+        backup_manifest,
+        js_file,
+        css_file,
+    })
+}
 
-    let trimmed = after_eq.trim().trim_end_matches(';').trim();
+pub fn inject(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()> {
+    let paths = resolve_plugin_paths(search_dir, target_dir)?;
 
-    let mut plugins: Vec<Value> = serde_json::from_str(trimmed)
-        .with_context(|| format!("failed to parse {}", manifest_path.display()))?;
+    let raw = fs::read_to_string(&paths.source_manifest)
+        .with_context(|| format!("failed to read {}", paths.source_manifest.display()))?;
+    let mut plugins = parse_plugins_js(&raw)
+        .with_context(|| format!("failed to parse {}", paths.source_manifest.display()))?;
 
-    if plugins.iter().any(|p| p["name"] == "Cheat_Menu") {
+    if plugins
+        .iter()
+        .any(|p| p["name"].as_str() == Some(CHEAT_MENU_PLUGIN_NAME))
+    {
         println!(
             "Cheat_Menu is already registered in {}",
-            target_manifest.display()
+            paths.target_manifest.display()
         );
         return Ok(());
     }
@@ -71,118 +94,91 @@ pub fn inject(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()>
     if dry_run {
         println!(
             "Would inject Cheat_Menu into {} and {}",
-            target_manifest.display(),
-            target_plugins_dir.display()
+            paths.target_manifest.display(),
+            paths.target_plugins_dir.display()
         );
         return Ok(());
     }
 
-    if !target_manifest.exists() {
-        if let Some(parent) = target_manifest.parent() {
+    if !paths.target_manifest.exists() {
+        if let Some(parent) = paths.target_manifest.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(&manifest_path, &target_manifest).with_context(|| {
+        fs::copy(&paths.source_manifest, &paths.target_manifest).with_context(|| {
             format!(
                 "failed to copy {} to {}",
-                manifest_path.display(),
-                target_manifest.display()
+                paths.source_manifest.display(),
+                paths.target_manifest.display()
             )
         })?;
     }
 
-    let backup_path = target_manifest.with_extension("js.bak");
-    if !backup_path.exists() {
-        fs::copy(&target_manifest, &backup_path)
-            .with_context(|| format!("failed to backup {}", target_manifest.display()))?;
+    if !paths.backup_manifest.exists() {
+        fs::copy(&paths.target_manifest, &paths.backup_manifest)
+            .with_context(|| format!("failed to backup {}", paths.target_manifest.display()))?;
     }
 
     plugins.push(json!({
-        "name": "Cheat_Menu",
+        "name": CHEAT_MENU_PLUGIN_NAME,
         "status": true,
         "description": "RPG Maker MV/MZ Cheat Menu Plugin",
         "parameters": {}
     }));
 
-    let updated = format!(
-        "// Generated by RPG Maker.\n// Do not edit this file directly.\nvar $plugins =\n{};\n",
-        serde_json::to_string_pretty(&plugins)?
+    write_plugins_js(&paths.target_manifest, &plugins)?;
+
+    fs::create_dir_all(&paths.target_plugins_dir)?;
+    fs::write(&paths.js_file, CHEAT_MENU_JS)?;
+    fs::write(&paths.css_file, CHEAT_MENU_CSS)?;
+
+    println!(
+        "Injected Cheat_Menu into {}",
+        paths.target_plugins_dir.display()
     );
-    fs::write(&target_manifest, updated)?;
-
-    fs::create_dir_all(&target_plugins_dir)?;
-    fs::write(target_plugins_dir.join("Cheat_Menu.js"), CHEAT_MENU_JS)?;
-    fs::write(target_plugins_dir.join("Cheat_Menu.css"), CHEAT_MENU_CSS)?;
-
-    println!("Injected Cheat_Menu into {}", target_plugins_dir.display());
     Ok(())
 }
 
 pub fn remove(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()> {
-    let manifest_path = find_plugins_manifest(search_dir).with_context(|| {
-        format!(
-            "plugins.js not found in {} (Cheat Menu only supports RPG Maker MV/MZ)",
-            search_dir.display()
-        )
-    })?;
-
-    let rel_manifest = manifest_path
-        .strip_prefix(search_dir)
-        .unwrap_or(&manifest_path);
-    let target_manifest = target_dir.join(rel_manifest);
-    let target_plugins_dir = target_manifest
-        .parent()
-        .context("invalid plugins.js parent path")?
-        .join("plugins");
-
-    let backup_path = target_manifest.with_extension("js.bak");
-    let js_file = target_plugins_dir.join("Cheat_Menu.js");
-    let css_file = target_plugins_dir.join("Cheat_Menu.css");
+    let paths = resolve_plugin_paths(search_dir, target_dir)?;
 
     if dry_run {
         println!(
             "Would remove Cheat_Menu from {} and delete assets in {}",
-            target_manifest.display(),
-            target_plugins_dir.display()
+            paths.target_manifest.display(),
+            paths.target_plugins_dir.display()
         );
         return Ok(());
     }
 
-    if !target_manifest.exists() {
-        if let Some(parent) = target_manifest.parent() {
+    if !paths.target_manifest.exists() {
+        if let Some(parent) = paths.target_manifest.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(&manifest_path, &target_manifest)?;
+        fs::copy(&paths.source_manifest, &paths.target_manifest)?;
     }
 
-    if backup_path.exists() {
-        fs::rename(&backup_path, &target_manifest)
-            .with_context(|| format!("failed to restore {}", backup_path.display()))?;
-        println!("Restored {} from backup", target_manifest.display());
-    } else if target_manifest.exists() {
-        let raw = fs::read_to_string(&target_manifest)
-            .with_context(|| format!("failed to read {}", target_manifest.display()))?;
+    if paths.backup_manifest.exists() {
+        fs::rename(&paths.backup_manifest, &paths.target_manifest)
+            .with_context(|| format!("failed to restore {}", paths.backup_manifest.display()))?;
+        println!("Restored {} from backup", paths.target_manifest.display());
+    } else if paths.target_manifest.exists() {
+        let raw = fs::read_to_string(&paths.target_manifest)
+            .with_context(|| format!("failed to read {}", paths.target_manifest.display()))?;
 
-        if let Some((_, after_eq)) = raw.split_once('=') {
-            let trimmed = after_eq.trim().trim_end_matches(';').trim();
-            if let Ok(mut plugins) = serde_json::from_str::<Vec<Value>>(trimmed) {
-                let before_len = plugins.len();
-                plugins.retain(|p| p["name"] != "Cheat_Menu");
-                if plugins.len() < before_len {
-                    let updated = format!(
-                        "// Generated by RPG Maker.\n// Do not edit this file directly.\nvar $plugins =\n{};\n",
-                        serde_json::to_string_pretty(&plugins)?
-                    );
-                    fs::write(&target_manifest, updated)?;
-                    println!(
-                        "Removed Cheat_Menu entry from {}",
-                        target_manifest.display()
-                    );
-                }
+        if let Ok(mut plugins) = parse_plugins_js(&raw) {
+            let before_len = plugins.len();
+            plugins.retain(|p| p["name"].as_str() != Some(CHEAT_MENU_PLUGIN_NAME));
+            if plugins.len() < before_len {
+                write_plugins_js(&paths.target_manifest, &plugins)?;
+                println!(
+                    "Removed Cheat_Menu entry from {}",
+                    paths.target_manifest.display()
+                );
             }
         }
     }
 
-    for file in [&js_file, &css_file] {
+    for file in [&paths.js_file, &paths.css_file] {
         if file.is_file() {
             fs::remove_file(file)
                 .with_context(|| format!("failed to remove {}", file.display()))?;
@@ -191,4 +187,30 @@ pub fn remove(search_dir: &Path, target_dir: &Path, dry_run: bool) -> Result<()>
     }
 
     Ok(())
+}
+
+fn parse_plugins_js(raw: &str) -> Result<Vec<Value>> {
+    let clean = raw.trim_start_matches('\u{FEFF}');
+    let after_ident = clean
+        .find("$plugins")
+        .map(|idx| &clean[idx + "$plugins".len()..])
+        .unwrap_or(clean);
+
+    let (_, after_eq) = after_ident
+        .split_once('=')
+        .context("invalid $plugins assignment in plugins.js")?;
+
+    let trimmed = after_eq.trim().trim_end_matches(';').trim();
+    serde_json::from_str(trimmed).context("failed to parse $plugins JSON array")
+}
+
+fn write_plugins_js(path: &Path, plugins: &[Value]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let updated = format!(
+        "// Generated by RPG Maker.\n// Do not edit this file directly.\nvar $plugins =\n{};\n",
+        serde_json::to_string_pretty(plugins)?
+    );
+    fs::write(path, updated).with_context(|| format!("failed to write {}", path.display()))
 }

@@ -193,8 +193,7 @@ fn parse_plugins_js(raw: &str) -> Result<Vec<Value>> {
     let clean = raw.trim_start_matches('\u{FEFF}');
     let after_ident = clean
         .find("$plugins")
-        .map(|idx| &clean[idx + "$plugins".len()..])
-        .unwrap_or(clean);
+        .map_or(clean, |idx| &clean[idx + "$plugins".len()..]);
 
     let (_, after_eq) = after_ident
         .split_once('=')

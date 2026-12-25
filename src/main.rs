@@ -49,11 +49,11 @@ struct Cli {
     )]
     plugin_only: bool,
 
-    /// Inject Cheat_Menu plugin for MV/MZ
+    /// Inject `Cheat_Menu` plugin for MV/MZ
     #[arg(short, long)]
     cheat_menu: bool,
 
-    /// Remove Cheat_Menu plugin and restore
+    /// Remove `Cheat_Menu` plugin and restore
     #[arg(short, long, conflicts_with = "cheat_menu")]
     remove_cheat_menu: bool,
 
@@ -123,9 +123,9 @@ fn main() -> Result<()> {
 
     let files: Vec<PathBuf> = WalkDir::new(&cli.input)
         .into_iter()
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .filter(|e| e.path().is_file())
-        .map(|e| e.into_path())
+        .map(walkdir::DirEntry::into_path)
         .collect();
 
     let decrypted_count = AtomicUsize::new(0);

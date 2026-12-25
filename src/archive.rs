@@ -74,7 +74,7 @@ fn extract_v1_v2<R: Read + Seek>(
         }
         let entry_name = String::from_utf8(name_bytes).context("invalid UTF-8 entry name")?;
 
-        let data_len = (read_u32_le(reader).context("truncated entry data length")? ^ key) as u64;
+        let data_len = u64::from(read_u32_le(reader).context("truncated entry data length")? ^ key);
         key = key.wrapping_mul(7).wrapping_add(3);
 
         let pos = reader.stream_position()?;
@@ -113,11 +113,11 @@ fn extract_v3<R: Read + Seek>(
     let mut stream_buf = [0u8; IO_BUF_SIZE];
 
     while reader.stream_position()? + 16 <= file_len {
-        let offset = (read_u32_le(reader)? ^ base_key) as u64;
+        let offset = u64::from(read_u32_le(reader)? ^ base_key);
         if offset == 0 {
             break;
         }
-        let size = (read_u32_le(reader)? ^ base_key) as u64;
+        let size = u64::from(read_u32_le(reader)? ^ base_key);
         let entry_key = read_u32_le(reader)? ^ base_key;
         let name_len = (read_u32_le(reader)? ^ base_key) as usize;
 

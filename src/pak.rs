@@ -84,9 +84,9 @@ fn extract_structured_pak<R: Read + Seek>(
             .context("truncated .pak entry path")?;
         let entry_name = String::from_utf8(name_bytes).context("invalid UTF-8 path")?;
 
-        let offset = read_u32_le(reader)? as u64;
-        let comp_size = read_u32_le(reader)? as u64;
-        let uncomp_size = read_u32_le(reader)? as u64;
+        let offset = u64::from(read_u32_le(reader)?);
+        let comp_size = u64::from(read_u32_le(reader)?);
+        let uncomp_size = u64::from(read_u32_le(reader)?);
 
         let Some(end) = offset.checked_add(comp_size) else {
             bail!("integer overflow in .pak entry {entry_name}");
